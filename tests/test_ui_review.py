@@ -455,12 +455,20 @@ class History(FixtureRepository):
         items, paging = paginate(rows, PageRequest(page, size))
         return base.model_copy(update={"items": items, "page": paging})
 
+    @property
+    def history_calls(self) -> list[tuple[int, int]]:
+        """The history's own reads; the picker reads every accepted file in larger pages."""
+        return [call for call in self.calls if call[1] == 20]
+
 
 def test_history_has_independent_server_paging_and_keeps_selected_ingest() -> None:
     repo = History()
     html = client_for(repo=repo).get(f"/datos?ingest_id={ACCEPTED}&history_page=2").text
-    assert repo.calls == [(2, 20)]
-    assert "ingesta-020.csv" in html and "ingesta-019.csv" not in html
+    assert repo.history_calls == [(2, 20)]
+    picker, history = html.split('id="archivos-cargados"', 1)
+    assert "ingesta-020.csv" in history and "ingesta-019.csv" not in history
+    # The picker offers every accepted file, whatever page the history shows.
+    assert "ingesta-000.csv" in picker and "ingesta-044.csv" in picker
     hrefs = [unescape(a.get("href") or "") for a in Markup(html).select("a")]
     assert any("history_page=3" in h and f"ingest_id={ACCEPTED}" in h for h in hrefs)
 
@@ -469,7 +477,7 @@ def test_history_has_independent_server_paging_and_keeps_selected_ingest() -> No
 def test_invalid_history_page_is_recoverable(page: str) -> None:
     repo = History()
     html = client_for(repo=repo).get(f"/datos?history_page={page}").text
-    assert repo.calls == [(1, 20)]
+    assert repo.history_calls == [(1, 20)]
     assert f"La página del historial «{page}» no existe; se muestra la primera." in unescape(html)
 
 
