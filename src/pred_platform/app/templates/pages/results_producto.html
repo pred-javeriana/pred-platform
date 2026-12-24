@@ -282,6 +282,10 @@
       {% endfor %}
       {{ table_end() }}
       </div>
+      {% elif reserve_error %}
+      <h3 id="reserva">Ventanas de la reserva</h3>
+      <p class="pred-note">No se pudieron leer las ventanas de la reserva.</p>
+      {{ soporte(reserve_error.support) }}
       {% else %}
       <p class="pred-note" id="reserva"><a href="{{ reserve_href }}#reserva">Ver las {{ format_count(verdict.n_ventanas) }} ventanas de la reserva</a></p>
       {% endif %}

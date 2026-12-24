@@ -24,6 +24,9 @@ from pred_platform.worker.seleccion import import_selection
 
 # El mensaje con que el motor rechaza un run_id cuya identidad guardada cambió (run_artifacts.py).
 INCOMPATIBLE_RUN = "run_id incompatible con la entrada o configuracion previa"
+# El mensaje con que el motor sin el extra ``foundation`` se niega a correr Fundacional, antes de
+# empezar ninguna unidad (``_modelo_fundacional_ausente`` en su cli.py).
+FOUNDATION_MISSING = "requiere el extra 'foundation'"
 # The engine stages an ``ErrorInfo`` may name (the contract's ``stage`` without "platform").
 _ENGINE_STAGES = tuple(
     s for s in get_args(ErrorInfo.model_fields["stage"].annotation) if s != "platform"
@@ -98,31 +101,33 @@ def finalize(
         "pipeline.stage_failed", "La unidad no llegó a empezar: una etapa anterior falló."
     )
     if not fresh_summary(run_dir, previous_summary):
-        # El motor rechaza reanudar una corrida cuya identidad guardada (entrada, ajustes o huella
-        # del código) ya no coincide: no es un artefacto perdido y reintentarla no sirve.
-        incompatible = INCOMPATIBLE_RUN in log_tail(log_path)
         # La salida cruda del motor queda en motor.log; el detalle que ve la página es una frase.
-        code = "" if returncode is None else f" con código {returncode}"
-        cause = (
-            f"el motor rechazó el run_id ({INCOMPATIBLE_RUN})"
-            if incompatible
-            else f"el motor terminó{code} sin publicar corrida.json de este intento"
-        )
-        detail = (
-            f"error: {INCOMPATIBLE_RUN}"
-            if incompatible
-            else f"El motor terminó{code} sin publicar corrida.json de este intento. "
-            f"Su salida está en {log_path.name}, en la carpeta del análisis."
-        )
-
-        # Un motor que murió sin publicar (OOM, kill, caída) se puede reanudar: el motor
-        # retoma sus unidades confirmadas. Solo una identidad incompatible fallaría igual.
-        def stopped(text: str) -> dict[str, Any]:
-            return platform_error(
-                "run.incompatible_config" if incompatible else "platform.artifact_missing",
-                text,
-                retryable=not incompatible,
+        output = log_tail(log_path)
+        if INCOMPATIBLE_RUN in output:
+            # El motor rechaza reanudar una corrida cuya identidad guardada (entrada, ajustes o
+            # huella del código) ya no coincide: no es un artefacto perdido.
+            code = "run.incompatible_config"
+            cause = f"el motor rechazó el run_id ({INCOMPATIBLE_RUN})"
+            detail = f"error: {INCOMPATIBLE_RUN}"
+        elif returncode and FOUNDATION_MISSING in output:
+            code = "run.foundation_unavailable"
+            cause = "este equipo no tiene el modelo Chronos-2"
+            detail = (
+                "Este equipo no tiene el modelo Chronos-2; desmarque Fundacional y lance de nuevo."
             )
+        else:
+            code = "platform.artifact_missing"
+            exit_code = "" if returncode is None else f" con código {returncode}"
+            cause = f"el motor terminó{exit_code} sin publicar corrida.json de este intento"
+            detail = (
+                f"El motor terminó{exit_code} sin publicar corrida.json de este intento. "
+                f"Su salida está en {log_path.name}, en la carpeta del análisis."
+            )
+
+        # Un motor que murió sin publicar (OOM, kill, caída) se puede reanudar: el motor retoma
+        # sus unidades confirmadas. Un error de ``DEAD_RUN_CODES`` fallaría igual.
+        def stopped(text: str) -> dict[str, Any]:
+            return platform_error(code, text, retryable=code not in dal.DEAD_RUN_CODES)
 
         # Ninguna etapa falló: las tareas abiertas dicen lo mismo que la corrida.
         dal.close_open_tasks(

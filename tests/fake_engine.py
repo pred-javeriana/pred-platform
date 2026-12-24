@@ -35,6 +35,8 @@ real engine, its heavy dependencies or its running time. The scenario comes from
                   records the run as completada in the platform database, as M3 does, then
                   writes a progress stream of an unsupported major version and waits
     incompatible  refuses the run_id (its stored identity differs) without writing anything
+    no_foundation has no ``foundation`` extra: refuses a run that asks for that family, and runs any
+                  other like ok
 
 ``classify --csv <file> --data-root <root> [--confirm-overwrite]`` plays the ingestion the browser
 upload launches: it leaves ``ingestas/<sha256>.json`` (copied from ``tests/fixtures/motor``) chosen
@@ -423,6 +425,13 @@ def main() -> int:
         # The real engine refuses to resume a run whose stored identity (input, settings or code
         # fingerprint) differs, before writing anything.
         print("error: run_id incompatible con la entrada o configuracion previa", file=sys.stderr)
+        return 1
+    if scenario == "no_foundation" and "foundation" in args.families:
+        print(
+            "error: el modelo fundacional requiere el extra 'foundation' (uv sync --frozen --extra "
+            "dev --extra foundation); para correr sin Chronos-2 use --no-foundation",
+            file=sys.stderr,
+        )
         return 1
     stream = Stream(folder / "progreso.jsonl")
     if scenario == "future_schema_after_publication":

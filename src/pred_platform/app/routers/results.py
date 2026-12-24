@@ -948,9 +948,12 @@ def _producto_detalle_page(
     base = {**scope, **({"volver": back} if back else {})}
     product_base = f"/corridas/{corrida}/resultados/producto"
 
-    reserve = None
+    reserve, reserve_error = None, None
     if params.get("reserva") == "1" and m3.run is not None and sku_id in m3.verdicts:
-        reserve = reserve_windows(repository, m3.run.run_id, m3.verdicts[sku_id])
+        try:
+            reserve = reserve_windows(repository, m3.run.run_id, m3.verdicts[sku_id])
+        except DataLayerError as exc:
+            reserve_error = error_view(exc)
 
     entries = (
         sorted(
@@ -977,6 +980,7 @@ def _producto_detalle_page(
         family_task_reasons=family_task_reasons,
         with_windows=with_windows,
         reserve=reserve,
+        reserve_error=reserve_error,
         windows_href=sku_href(product_base, sku_id, urlencode({**base, "ventanas": 1})),
         reserve_href=sku_href(product_base, sku_id, urlencode({**base, "reserva": 1})),
         hide_windows_href=sku_href(product_base, sku_id, urlencode(base)),

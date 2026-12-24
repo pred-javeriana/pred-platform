@@ -398,6 +398,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{args.db}: does not exist; migrating would create it at "
                     f"version {report.latest}"
                 )
+            elif report.current > report.latest:
+                print(
+                    f"{args.db}: schema version {report.current} is newer than this platform "
+                    f"({report.latest}); upgrade the platform"
+                )
+                return 1
             elif report.up_to_date:
                 print(f"{args.db}: schema version {report.current} (up to date)")
             else:

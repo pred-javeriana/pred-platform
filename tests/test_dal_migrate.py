@@ -535,6 +535,22 @@ def test_cli_reports_a_too_new_database_with_exit_code_1(
     assert "error:" in capsys.readouterr().err
 
 
+def test_cli_status_of_a_too_new_database_says_so_with_exit_code_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db = tmp_path / "pred.db"
+    newer = LATEST + 1
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(f"PRAGMA user_version = {newer}")
+    assert main(["--db", str(db), "--status"]) == 1
+    out = capsys.readouterr().out
+    assert (
+        f"schema version {newer} is newer than this platform ({LATEST}); upgrade the platform"
+        in out
+    )
+    assert "up to date" not in out
+
+
 def test_cli_uses_the_configured_database_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

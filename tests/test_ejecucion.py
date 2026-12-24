@@ -2289,6 +2289,43 @@ def test_a_run_stopped_by_an_error_that_retrying_cannot_fix_offers_no_resume(
     assert _run_state_tone(client.get("/resultados").text) == "err"
 
 
+def test_a_run_on_an_engine_without_the_foundation_model_says_so_and_offers_no_resume(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _scenario(monkeypatch, "no_foundation")
+    client = _dal_client(env)
+    assert _launch(client, env).status_code == 303
+    assert env.worker().run_next()
+
+    html = client.get("/corridas/1/ejecucion").text
+    text = _text(html)
+    assert "Este equipo no tiene el modelo Chronos-2." in text
+    assert "Desmarque Fundacional y lance de nuevo." in text
+    assert "No se encontró el resultado esperado" not in text
+    assert 'id="accion-reanudar"' not in html
+    assert "Reanudar no se ofrece: la ejecución fallaría igual." in text
+    assert _run_state_tone(html) == "err"
+
+    # What the notice asks for works: without that family the engine runs.
+    # (The page first asks to confirm that one product is left with a single family.)
+    pair = ["classical", "ml"]
+    key = re.search(r'name="confirmar" value="([^"]+)"', _launch(client, env, families=pair).text)
+    assert key is not None
+    assert _launch(client, env, families=pair, confirmar=key.group(1)).status_code == 303
+    assert env.worker().run_next()
+    assert env.rows("SELECT estado FROM ejecuciones WHERE id = 2") == [("completada",)]
+
+    # Once the model is installed, the first settings start a new run, not the stopped one.
+    _scenario(monkeypatch, "ok")
+    assert _launch(client, env).status_code == 303
+    assert env.worker().run_next()
+    assert env.rows("SELECT estado FROM ejecuciones ORDER BY id") == [
+        ("detenida",),
+        ("completada",),
+        ("completada",),
+    ]
+
+
 def test_reuploading_missing_input_allows_the_same_run_to_resume(env: Env) -> None:
     client = TestClient(create_app(env.settings))
     content = b"sku_id,timestamp,demand_qty,lead_time_days\nFIL-0001,2026-01-01,4,7\n"

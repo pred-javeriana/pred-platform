@@ -69,14 +69,15 @@
   <section class="pred-panel" aria-labelledby="titulo-elegir-datos">
     <h2 id="titulo-elegir-datos">¿Qué datos usa este análisis?</h2>
     <p class="pred-lead">Elija un archivo que PRED ya validó. Si sus datos cambiaron, cargue el archivo nuevo.</p>
-    {% if listing and listing.items | selectattr('status', 'equalto', 'accepted') | list %}
+    {% if accepted_files %}
     <form method="post" action="/corridas/nueva/datos" class="pred-file-choices" data-auto-choice>
       <input type="hidden" name="mostrar" value="true">
       <div role="region" aria-label="Archivos validados">
-      {% for item in listing.items if item.status == 'accepted' %}
+      {% for file in accepted_files %}
+      {% set item = file.item %}
       <label class="pred-file-choice{% if report and report.ingest_id == item.ingest_id %} is-selected{% endif %}">
-        <input type="radio" name="ingest_id" value="{{ item.ingest_id }}"{% if report and report.ingest_id == item.ingest_id %} checked{% endif %}{% if item.ingest_id in synthetic_ids %} disabled{% endif %} required>
-        <span><strong>{{ item.name }}</strong><span class="pred-subvalue">{{ count_noun(item.n_skus, "producto", "productos") }} · {{ format_count(item.rows) }} filas{% if item.published_at %} · validado el {{ when(item.published_at) }}{% endif %}{% if item.ingest_id in synthetic_ids %} · declara datos sintéticos: no ejecutable{% endif %}</span></span>
+        <input type="radio" name="ingest_id" value="{{ item.ingest_id }}"{% if report and report.ingest_id == item.ingest_id %} checked{% endif %}{% if file.synthetic %} disabled{% endif %} required>
+        <span><strong>{{ item.name }}</strong><span class="pred-subvalue">{{ count_noun(item.n_skus, "producto", "productos") }} · {{ format_count(item.rows) }} filas{% if item.published_at %} · validado el {{ when(item.published_at) }}{% endif %}{% if file.synthetic %} · declara datos sintéticos: no ejecutable{% endif %}</span></span>
         {{ status_indicator(describe_status('ingest', item.status)) }}
       </label>
       {% endfor %}

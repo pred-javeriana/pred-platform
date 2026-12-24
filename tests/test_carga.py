@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import io
+import json
 import os
 import re
 import sys
@@ -23,6 +24,7 @@ from pred_platform.app.datos import read_upload
 from pred_platform.app.main import create_app
 from pred_platform.config import ENGINE_CALL_TIMEOUT_S
 from pred_platform.contract.errors import EngineUnavailable, InvalidQuery
+from pred_platform.dal.importacion import import_reports
 from pred_platform.data.factory import build_repository
 from pred_platform.worker import ingesta
 from pred_platform.worker.ingesta import IngestLaunchError, safe_name, submit_csv
@@ -238,6 +240,55 @@ def test_uploading_in_the_browser_leads_to_the_diagnosis_and_the_topology(env: E
     assert "pred_borrador=" in response.headers["set-cookie"]
     ajustes = client.get("/corridas/nueva/ajustes").text
     assert re.search(rf'<option value="{_sha(content)}"[^>]*selected', ajustes)
+
+
+def test_an_unreadable_report_of_another_file_does_not_block_a_valid_upload(env: Env) -> None:
+    client = _client(env)
+    reports = env.settings.data_root / "ingestas"
+    (reports / f"{'0' * 64}.json").write_text("{roto", encoding="utf-8")
+    content = _csv("ok")
+
+    response = _upload(client, content)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/corridas/nueva/datos?ingest_id={_sha(content)}"
+    assert "Datos válidos" in client.get(response.headers["location"]).text
+
+
+def test_an_unreadable_report_of_the_uploaded_file_is_still_an_error(
+    env: Env, tmp_path: Path
+) -> None:
+    engine = tmp_path / "engine_with_a_broken_report.py"
+    engine.write_text(
+        "import hashlib, pathlib, sys\n"
+        "args = sys.argv\n"
+        "data = pathlib.Path(args[args.index('--csv') + 1]).read_bytes()\n"
+        "root = pathlib.Path(args[args.index('--data-root') + 1])\n"
+        "name = hashlib.sha256(data).hexdigest() + '.json'\n"
+        "(root / 'ingestas' / name).write_text('{roto')\n",
+        encoding="utf-8",
+    )
+    settings = replace(env.settings, engine_command=(sys.executable, str(engine)))
+
+    with pytest.raises(EngineUnavailable, match="El informe de la ingesta no es válido"):
+        build_repository(settings).submit_ingest("ventas.csv", _csv())
+
+
+def test_every_accepted_file_can_be_chosen_not_only_those_of_the_history_page(env: Env) -> None:
+    accepted = 21
+    reports = env.settings.data_root / "ingestas"
+    base = json.loads((reports / f"{env.ingest_id}.json").read_text(encoding="utf-8"))
+    for index in range(accepted - 1):  # the fixture already has one
+        sha = _sha(str(index).encode())
+        report = {**base, "ingest_id": sha}
+        report["source_file"] = {**base["source_file"], "sha256": sha, "name": f"v{index}.csv"}
+        (reports / f"{sha}.json").write_text(json.dumps(report), encoding="utf-8")
+    assert import_reports(env.db, env.settings.data_root).ok
+
+    client = _client(env)
+    for query in ("", "?history_page=2"):
+        page = client.get(f"/corridas/nueva/datos{query}").text
+        assert len(re.findall(r'<input type="radio" name="ingest_id"', page)) == accepted
 
 
 def test_a_conflicting_upload_goes_through_the_confirmation_step(env: Env) -> None:
