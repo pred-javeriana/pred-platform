@@ -117,8 +117,8 @@ con la marca de terminada: una frase calculada con los conteos publicados dice c
 fallaron y cuántos productos tienen veredicto
 (`resultados_m3.run_outcome`). `detenida` y su aviso de error son una advertencia mientras la
 página ofrece Reanudar, y un error solo cuando reanudar fallaría igual (`run.incompatible_config`,
-familias que no dan a ninguna clase dos que comparar, o una falla de L2 que solo depende de la
-política del motor y de los datos): la regla de los tres casos es `ejecucion.offers_resume`, la
+`run.foundation_unavailable`, familias que no dan a ninguna clase dos que comparar, o una falla de L2 que solo depende de la
+política del motor y de los datos): la regla de estos casos es `ejecucion.offers_resume`, la
 misma en Ejecución y en la barra de contexto de Resultados, y el tono es de
 `presentation.describe_run`.
 

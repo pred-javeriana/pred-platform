@@ -433,6 +433,27 @@ def test_invalid_sort_is_not_http_500(tmp_path: Path) -> None:
     assert "Traceback" not in response.text
 
 
+@pytest.mark.parametrize("query", ["sort=price", "page=0", "size=x"])
+def test_an_invalid_table_query_warns_and_still_lets_the_file_continue(
+    tmp_path: Path, query: str
+) -> None:
+    client, _ = _client(tmp_path, "normal")
+    clean = client.get(f"/corridas/nueva/datos?ingest_id={ACCEPTED}").text
+    page = client.get(f"/corridas/nueva/datos?ingest_id={ACCEPTED}&{query}").text
+
+    def next_step(html: str) -> str:
+        found = re.search(
+            r"<(?:a|button)[^>]*>(?:(?!</(?:a|button)>).)*Continuar a Ajustes", html, re.S
+        )
+        assert found is not None
+        return found.group(0)
+
+    assert "pred-alert--warning" in page and "pred-alert--warning" not in clean
+    assert next_step(page) == next_step(clean)
+    assert "disabled" not in next_step(page)
+    assert "Sin fecha publicada" not in page
+
+
 def test_router_does_not_import_dal_or_engine() -> None:
     source = Path("src/pred_platform/app/routers/data.py").read_text(encoding="utf-8")
     assert "pred_platform.dal" not in source

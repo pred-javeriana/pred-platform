@@ -81,6 +81,8 @@ DETALLES_POR_CODIGO: dict[str, str] = {
     "fallidos, 0 podados; causas={'configuracion_invalida': 21}; motivos="
     "{'configuracion_invalida': 'configuracion_invalida:tests.limite_nivel'}",
     "run.incompatible_config": "seed; n_trials_objetivo",
+    "run.foundation_unavailable": "Este equipo no tiene el modelo Chronos-2; desmarque "
+    "Fundacional y lance de nuevo.",
     "run.failed_terminal": "la corrida 'r1' esta en estado fallida",
     "run.invalid_transition": "transicion invalida completada -> corriendo",
     "run.manifest_missing": "no existe /data/runs/r1/manifiesto.json",

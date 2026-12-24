@@ -56,6 +56,12 @@ class RunRequestError(Exception):
     """The run cannot be created (unknown or unaccepted ingestion)."""
 
 
+# Los errores con que reanudar la misma corrida fallaría igual: la identidad guardada ya no
+# coincide, o el motor no tiene el modelo de una familia pedida. Lanzar otra vez abre una
+# corrida nueva.
+DEAD_RUN_CODES = ("run.incompatible_config", "run.foundation_unavailable")
+
+
 class EngineNotReaped(RunRequestError):
     """The run cannot be resumed yet: the engine of its last attempt may still be running."""
 
@@ -203,10 +209,11 @@ def create_run(
 def current_run_id(conn: sqlite3.Connection, run_id: str) -> str:
     """El run_id que corresponde hoy a la identidad ``run_id`` de la plataforma.
 
-    Es el de su última generación (``run_id``, ``run_id-2``…). Toca una nueva si el motor rechazó
-    esa generación por identidad incompatible (por ejemplo, otra huella de su código), o si ya
-    empezó con datos sintéticos o un origen sin declarar: la plataforma solo ejecuta datos reales y
-    el origen de una corrida empezada no cambia, así que reanudarla fallaría siempre.
+    Es el de su última generación (``run_id``, ``run_id-2``…). Toca una nueva si esa generación se
+    detuvo con un error de ``DEAD_RUN_CODES`` (por ejemplo, el motor la rechazó por otra huella de
+    su código), o si ya empezó con datos sintéticos o un origen sin declarar: la plataforma solo
+    ejecuta datos reales y el origen de una corrida empezada no cambia, así que reanudarla
+    fallaría siempre.
     """
     rows = conn.execute(
         "SELECT e.run_id, json_extract(e.error_json, '$.code'), e.estado, "
@@ -218,7 +225,7 @@ def current_run_id(conn: sqlite3.Connection, run_id: str) -> str:
     if not rows:
         return run_id
     last, code, estado, origen = rows[-1]
-    dead = code == "run.incompatible_config" or (origen != 0 and estado != "pendiente")
+    dead = code in DEAD_RUN_CODES or (origen != 0 and estado != "pendiente")
     return f"{run_id}-{len(rows) + 1}" if dead else str(last)
 
 
@@ -233,15 +240,16 @@ def _resume(conn: sqlite3.Connection, ejecucion_id: int) -> bool:
     the screen must not show them as finished. Successful tasks keep their result, and the ones
     in ``finalizo_m2`` keep M2: the engine restores it and only M3 is left to run.
     """
-    # Una corrida que el motor rechazó por identidad incompatible fallaría igual otra vez.
+    # Una corrida detenida por un error de DEAD_RUN_CODES fallaría igual otra vez.
     queued = (
         conn.execute(
             "UPDATE ejecuciones SET estado = 'pendiente', error_json = NULL, "
             "finalizada_en = NULL, pid = NULL WHERE id = ? "
             "AND estado IN ('detenida', 'completada_con_fallos') "
-            "AND COALESCE(json_extract(error_json, '$.code'), '') != 'run.incompatible_config' "
+            "AND COALESCE(json_extract(error_json, '$.code'), '') "
+            f"NOT IN ({', '.join('?' * len(DEAD_RUN_CODES))}) "
             f"AND NOT {_engine_not_reaped()}",
-            (ejecucion_id,),
+            (ejecucion_id, *DEAD_RUN_CODES),
         ).rowcount
         == 1
     )

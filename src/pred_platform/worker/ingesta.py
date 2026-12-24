@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,8 @@ from pathlib import Path, PurePosixPath
 
 from pred_platform.config import ENGINE_CALL_TIMEOUT_S, Settings
 from pred_platform.dal.importacion import ReportImportError, import_reports
+
+_logger = logging.getLogger(__name__)
 
 MAX_BYTES = 256 * 1024 * 1024
 # Under the data root: browser uploads wait here for the engine or for a confirmation.
@@ -139,8 +142,11 @@ def submit_csv(
         result = import_reports(settings.db_path, settings.data_root)
     except ReportImportError as exc:
         raise IngestLaunchError(f"No se pudo importar el informe de la ingesta: {exc}") from exc
-    if result.failed:
-        raise IngestLaunchError(f"El informe de la ingesta no es válido: {result.failed[0]}")
+    # The import reads every report of the folder; another file's bad report is not this upload's.
+    for failure in result.failed:
+        if failure.path is not None and failure.path.name == report.name:
+            raise IngestLaunchError(f"El informe de la ingesta no es válido: {failure}")
+        _logger.warning("Informe de otra ingesta sin importar: %s", failure)
     return sha256
 
 

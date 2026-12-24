@@ -151,6 +151,10 @@ CATALOGO: Final[Mapping[str, Mensaje]] = {
         "La configuración no coincide con la ejecución guardada.",
         "Lance una ejecución nueva con la configuración actual.",
     ),
+    "run.foundation_unavailable": Mensaje(
+        "Este equipo no tiene el modelo Chronos-2.",
+        "Desmarque Fundacional y lance de nuevo.",
+    ),
     "run.failed_terminal": Mensaje(
         "La ejecución anterior falló y no puede reanudarse.",
         "Lance una ejecución nueva.",

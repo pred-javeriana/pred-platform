@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Never, get_args
+from typing import Any, Never, get_args
 
 from pydantic import ValidationError
 
@@ -30,9 +30,11 @@ from pred_platform.config import DataSource
 from pred_platform.contract import CONTRACT_VERSION, models
 from pred_platform.contract.errors import (
     ArtifactMissing,
+    ContractInvalid,
     EngineUnavailable,
     InvalidQuery,
     NotFound,
+    first_problem,
 )
 from pred_platform.contract.models import CapabilityId
 from pred_platform.dal import lectura
@@ -57,6 +59,7 @@ from pred_platform.data.run_status import (
     TaskCause,
     read_run_progress,
     read_stage_attempts,
+    stored_parameters,
 )
 from pred_platform.worker import engine
 from pred_platform.worker.candado import WorkerLock
@@ -124,6 +127,36 @@ def _ejecucion(run: lectura.RunDetail, db_path: Path) -> models.Ejecucion:
         iniciada_en=run.iniciada_en,  # type: ignore[arg-type]  # ISO 8601 text
         finalizada_en=run.finalizada_en if estado != "ejecutando" else None,  # type: ignore[arg-type]
     )
+
+
+def _run_settings(run: lectura.RunDetail, parametros: Mapping[str, Any]) -> models.RunSettings:
+    """The settings a page shows; ``ContractInvalid`` if the stored ones break the contract."""
+    try:
+        return models.RunSettings.model_validate(
+            {
+                "schema_version": parametros.get("schema_version", 1),
+                "configuracion_version": run.configuracion_version,
+                "aggregation": parametros.get("aggregation"),
+                "trim": parametros.get("trim"),
+                **{
+                    key: parametros[key]
+                    for key in (
+                        "families",
+                        "min_train",
+                        "horizon",
+                        "step",
+                        "metric",
+                        "seasonality",
+                    )
+                    if key in parametros
+                },
+            }
+        )
+    except ValidationError as exc:
+        problem = first_problem(exc)
+        raise ContractInvalid(
+            f"Los ajustes guardados de la ejecución no son válidos: {problem}", field=problem.field
+        ) from exc
 
 
 class DalRepository(M3DalSource):
@@ -456,7 +489,7 @@ class DalRepository(M3DalSource):
             stopped_before_start = ended and run.estado == "detenida" and _stopped_by_operator(run)
             if stopped_before_start:
                 etapa, skus_total, skus_terminados, timings = None, None, None, []
-        parametros = json.loads(run.parametros)
+        parametros = stored_parameters(run.parametros)
         family_states: dict[str, dict[str, FamilyTaskState]] = {}
         for sku_id, sku_class, code, state, exclusion in lectura.task_family_states(
             self.db_path, run.id, sorted({task.sku for task in rows if task.sku is not None})
@@ -473,18 +506,7 @@ class DalRepository(M3DalSource):
             trials=parametros.get("trials"),
             **_envelope(models.Availability(status="available")),  # type: ignore[arg-type]
             ejecucion=_ejecucion(run, self.db_path),
-            settings=models.RunSettings(
-                schema_version=parametros.get("schema_version", 1),
-                configuracion_version=run.configuracion_version,
-                families=parametros.get("families"),
-                min_train=parametros["min_train"],
-                horizon=parametros["horizon"],
-                step=parametros["step"],
-                metric=parametros["metric"],
-                seasonality=parametros["seasonality"],
-                aggregation=parametros.get("aggregation"),
-                trim=parametros.get("trim"),
-            ),
+            settings=_run_settings(run, parametros),
             reserve=models.Reserve(**json.loads(run.reserva_json)) if run.reserva_json else None,
             progress=models.Progress(
                 tareas_total=total_tasks,

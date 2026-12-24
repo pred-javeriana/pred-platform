@@ -303,10 +303,19 @@ def _render_page(
 
     if report is not None and report.status == "accepted":
         try:
-            topology_query = parse_topology_query(params)
-            topology = repository.get_topology_report(
-                report.ingest_id, **topology_query.as_kwargs()
-            )
+            try:
+                topology_query = parse_topology_query(params)
+                topology = repository.get_topology_report(
+                    report.ingest_id, **topology_query.as_kwargs()
+                )
+            except InvalidQuery as exc:
+                # Una consulta inválida de la tabla no oculta el archivo: se avisa y se muestra
+                # la tabla sin filtros.
+                query_error = str(exc)
+                topology_query = parse_topology_query({})
+                topology = repository.get_topology_report(
+                    report.ingest_id, **topology_query.as_kwargs()
+                )
             topology_pages = page_meta(topology.page)
             if topology.availability.status == "available":
                 chart_svg = topology_scatter_svg(topology)
@@ -378,6 +387,8 @@ def _render_page(
         "datos_path": path,
         "capabilities": repository.get_capabilities(),
         "listing": listing,
+        # Todos los archivos aceptados, no solo los de la página visible del historial.
+        "accepted_files": [] if record else accepted_ingests(repository),
         "list_error": list_error,
         "synthetic_ids": synthetic_ids,
         "history_pages": page_meta(listing.page) if listing else None,

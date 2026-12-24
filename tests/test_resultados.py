@@ -1429,6 +1429,27 @@ def test_a_window_without_r_shows_its_cause_and_the_count_by_cause(
     assert f"1 ventana sin r: {cause}." in reserve
 
 
+def test_an_unreadable_reserve_window_leaves_the_rest_of_the_product_page(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(env, monkeypatch)
+    _publish_for_the_run(env, windows=_WINDOWS)
+    with closing(sqlite3.connect(env.db)) as conn, conn:
+        # Only ME may be negative.
+        changed = conn.execute(
+            "UPDATE m3_metricas SET valor = -1 WHERE metrica = 'rmse' AND ventana = '2026-03-15'"
+        ).rowcount
+    assert changed
+
+    page = _dal_client(env).get("/corridas/1/resultados/producto/FIL-0001?reserva=1")
+    text = _text(page.text)
+
+    assert page.status_code == 200
+    assert "No se pudieron leer las ventanas de la reserva." in text
+    assert "RMSE campeón" not in text
+    assert "Comparación por familia" in text
+
+
 def test_the_reserve_windows_are_only_read_on_demand(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:

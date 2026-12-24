@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -248,6 +249,38 @@ def test_the_home_says_so_when_the_runs_cannot_be_read() -> None:
     assert "No se encontró la base de datos de la plataforma." in text
     assert "platform.artifact_missing" in text
     assert "Todos los análisis" in response.text
+
+
+@pytest.mark.parametrize("stored", ["{no es json", "[]", '{"metric": "mae"}'])
+def test_one_run_with_unreadable_settings_does_not_take_down_the_home(
+    env: Env, stored: str
+) -> None:
+    client = _dal_client(env)
+    for seed in ("0", "1"):
+        launched = client.post(
+            "/ejecucion/lanzar",
+            data={"ingest_id": env.ingest_id, **FORM, "seed": seed},
+            follow_redirects=False,
+        )
+        assert launched.status_code == 303
+    with closing(sqlite3.connect(env.db)) as conn, conn:
+        conn.execute(
+            "UPDATE configuraciones SET parametros = ? WHERE id = "
+            "(SELECT configuracion_id FROM ejecuciones WHERE id = 1)",
+            (stored,),
+        )
+        conn.execute(
+            "UPDATE ejecuciones SET estado = 'completada', ruta_corrida = 'runs/x' WHERE id = 1"
+        )
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "#2 · semilla 1" in _main(home.text)
+    # The page of the unreadable run answers without a server error, and so does the healthy
+    # one, which looks at the earlier runs for its stage times.
+    assert client.get("/corridas/1/ejecucion").status_code < 500
+    healthy = client.get("/corridas/2/ejecucion")
+    assert healthy.status_code == 200 and "En cola" in _text(healthy.text)
 
 
 def test_the_home_groups_the_seeds_that_share_data_and_settings(env: Env) -> None:

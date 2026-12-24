@@ -42,8 +42,9 @@ from pred_platform.contract.models import (
     SkuClass,
     TopologyMetrics,
 )
+from pred_platform.dal.ejecuciones import DEAD_RUN_CODES
 from pred_platform.dal.lectura import SQLITE_MAX_INTEGER
-from pred_platform.data.query import DEFAULT_SIZE, LATEST, PageRequest, int_param
+from pred_platform.data.query import DEFAULT_SIZE, LATEST, MAX_SIZE, PageRequest, int_param
 from pred_platform.data.repository import DataRepository
 from pred_platform.fallas import Falla, describir_falla
 from pred_platform.worker.engine import FAMILIES_BY_SKU_CLASS
@@ -51,8 +52,6 @@ from pred_platform.worker.service import LaunchSettings
 
 ACTIVE_STATES = ("pendiente", "ejecutando")
 RESUMABLE_STATES = ("detenida", "completada_con_fallos")
-# La única causa que reanudar no corrige: el motor rechaza la identidad guardada de la corrida.
-INCOMPATIBLE_CONFIG = "run.incompatible_config"
 FINISHED_STATES = ("completada", "completada_con_fallos")
 
 # El modelo que corre cada familia (pred-engine, una estrategia por familia).
@@ -225,10 +224,13 @@ class LaunchIngest:
 def accepted_ingests(repository: DataRepository) -> list[LaunchIngest]:
     """Las ingestas aceptadas, marcadas si su informe declara datos sintéticos."""
     try:
-        listing = repository.list_ingests(size=200)
+        listing = repository.list_ingests(size=MAX_SIZE)
+        items = list(listing.items)
+        for page in range(2, -(-listing.page.total // MAX_SIZE) + 1):
+            items += repository.list_ingests(page=page, size=MAX_SIZE).items
     except DataLayerError:
         return []
-    accepted = [item for item in listing.items if item.status == "accepted"]
+    accepted = [item for item in items if item.status == "accepted"]
     synthetic = repository.synthetic_ingests(
         [item.ingest_id for item in accepted if item.ingest_id]
     )
@@ -637,9 +639,10 @@ def offers_resume(estado: str, error: RunError | None, *, nothing_to_compare: bo
     """Si la ejecución se puede reanudar. Ejecución y la barra de contexto de Resultados leen esta
     misma regla.
 
-    Reanudar no se ofrece en tres casos que reintentar no corrige: una identidad incompatible
-    (la misma regla que aplica la cola, ``dal.ejecuciones._resume``), una corrida cuyas familias
-    no dan a ninguna clase dos que comparar (``nothing_to_compare``, de
+    Reanudar no se ofrece en tres casos que reintentar no corrige: una identidad incompatible o un
+    motor sin el modelo fundacional (``DEAD_RUN_CODES``, la misma regla que aplica la cola en
+    ``dal.ejecuciones._resume``), una corrida cuyas familias no dan a ninguna clase dos que
+    comparar (``nothing_to_compare``, de
     :func:`run_compares_nothing`) y una falla de L2 que solo depende de la política y de los datos
     (``_same_on_resume``). Un error con ``retryable`` falso no basta: el motor marca así cualquier
     etapa que falla, también por una causa pasajera que reanudar sí corrige, y las filas guardadas
@@ -647,7 +650,7 @@ def offers_resume(estado: str, error: RunError | None, *, nothing_to_compare: bo
     """
     return (
         estado in RESUMABLE_STATES
-        and (error is None or error.code != INCOMPATIBLE_CONFIG)
+        and (error is None or error.code not in DEAD_RUN_CODES)
         and not nothing_to_compare
         and not _same_on_resume(error)
     )

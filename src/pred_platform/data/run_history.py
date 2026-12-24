@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
-import json
 from functools import lru_cache
 from pathlib import Path
 from time import monotonic
 
+from pred_platform.contract.errors import ContractInvalid
 from pred_platform.dal import lectura
-from pred_platform.data.run_status import StageReference, comparison_key, read_run_progress
+from pred_platform.data.run_status import (
+    StageReference,
+    comparison_key,
+    read_run_progress,
+    stored_parameters,
+)
 
 
 def read_stage_references(db_path: Path, data_root: Path, run_id: str) -> list[StageReference]:
     return _references(db_path, data_root, run_id, int(monotonic() // 60))
+
+
+def _identity(run: lectura.RunDetail) -> tuple[object, ...] | None:
+    """The comparison key of ``run``; ``None`` if its stored settings are unreadable."""
+    try:
+        return comparison_key(run.ingest_sha256, stored_parameters(run.parametros))
+    except ContractInvalid:
+        return None
 
 
 @lru_cache(maxsize=16)
@@ -21,14 +34,16 @@ def _references(db_path: Path, data_root: Path, run_id: str, minute: int) -> lis
     current = next((run for run in runs if str(run.id) == run_id or run.run_id == run_id), None)
     if current is None:
         return []
-    identity = comparison_key(current.ingest_sha256, json.loads(current.parametros))
+    identity = _identity(current)
+    if identity is None:
+        return []
     by_seed = {}
     for run in runs:  # newest first, one completed earlier reference per seed
         if (
             run.id >= current.id
             or run.estado not in ("completada", "completada_con_fallos")
             or not run.ruta_corrida
-            or comparison_key(run.ingest_sha256, json.loads(run.parametros)) != identity
+            or _identity(run) != identity
         ):
             continue
         by_seed.setdefault(run.seed, run)

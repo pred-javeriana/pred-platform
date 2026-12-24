@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, Field
 
+from pred_platform.contract.errors import ContractInvalid
 from pred_platform.contract.models import RunStatus
 
 STAGES = ("L1", "L2", "L3", "L4")
@@ -35,6 +36,25 @@ class StageReference(BaseModel):
     id: str
     seed: int
     timings: list[StageTiming]
+
+
+def stored_parameters(raw: str) -> dict[str, Any]:
+    """The settings a run was stored with (``configuraciones.parametros``).
+
+    Raises:
+        ContractInvalid: the stored text is not a JSON object.
+    """
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        raise ContractInvalid(
+            f"Los ajustes guardados de la ejecución no son JSON: {exc}", field="parametros"
+        ) from exc
+    if not isinstance(value, dict):
+        raise ContractInvalid(
+            "Los ajustes guardados de la ejecución no son un objeto.", field="parametros"
+        )
+    return value
 
 
 def comparison_key(ingest_id: str | None, settings: Mapping[str, Any]) -> tuple[object, ...]:
